@@ -1,0 +1,204 @@
+# mihomo config for SZ50 transparent proxy
+# Copy this to files/config.yaml, replace the proxy nodes with your own, then deploy.
+
+mixed-port: 7893
+allow-lan: true
+bind-address: "*"
+mode: rule
+log-level: warning
+ipv6: false
+unified-delay: true
+
+profile:
+  store-selected: true
+  tracing: false
+  store-fake-ip: false
+
+hosts:
+  localhost.localhost: 127.0.0.1
+
+dns:
+  enable: true
+  ipv6: false
+  listen: 0.0.0.0:7874
+  enhanced-mode: redir-host
+  use-hosts: true
+  default-nameserver:
+    - 223.5.5.5
+    - 119.29.29.29
+  proxy-server-nameserver:
+    - 223.5.5.5
+    - 119.29.29.29
+  nameserver:
+    - 223.5.5.5
+    - 223.6.6.6
+  fake-ip-filter:
+    - "*.lan"
+    - localhost.ptlogin2.qq.com
+    - dns.msftncsi.com
+    - "*.srv.nintendo.net"
+    - "*.stun.playstation.net"
+    - xbox.*.microsoft.com
+    - "*.xboxlive.com"
+  fallback:
+    - 1.1.1.1
+    - 8.8.8.8
+  fallback-filter:
+    geoip: true
+    geoip-code: CN
+    ipcidr:
+      - 240.0.0.0/4
+  respect-rules: false
+
+# ============================================================
+# PROXY NODES — REPLACE WITH YOUR OWN
+# ============================================================
+proxies:
+  - name: "example-hk"
+    type: anytls
+    server: your.server.example
+    port: '601'
+    password: your-password-here
+    udp: true
+    client-fingerprint: chrome
+    sni: your.sni.example
+    skip-cert-verify: true
+
+  - name: "example-jp"
+    type: anytls
+    server: your.server.example
+    port: '601'
+    password: your-password-here
+    udp: true
+    client-fingerprint: chrome
+    sni: your.sni.example
+    skip-cert-verify: true
+
+# ============================================================
+# PROXY GROUPS
+# ============================================================
+proxy-groups:
+  - name: PROXY
+    type: select
+    proxies:
+      - example-hk
+      - example-jp
+      - DIRECT
+
+# ============================================================
+# RULES
+# ============================================================
+rules:
+  - DOMAIN-SUFFIX,github.com,PROXY
+  - DOMAIN-SUFFIX,githubusercontent.com,PROXY
+  - DOMAIN-SUFFIX,githubassets.com,PROXY
+  - DOMAIN-SUFFIX,github.io,PROXY
+  - DOMAIN-KEYWORD,github,PROXY
+  - DOMAIN-SUFFIX,linkedin,PROXY
+  - DOMAIN-SUFFIX,okex.com,PROXY
+  - DOMAIN-SUFFIX,okx.com,PROXY
+  - RULE-SET,Apple,PROXY
+  - RULE-SET,Disney,PROXY
+  - RULE-SET,Netflix,PROXY
+  - RULE-SET,SteamCN,DIRECT
+  - RULE-SET,Google,PROXY
+  - RULE-SET,YouTube,PROXY
+  - RULE-SET,HBO,PROXY
+  - RULE-SET,OpenAI,PROXY
+  - RULE-SET,Bahamut,PROXY
+  - RULE-SET,DMM,PROXY
+  - RULE-SET,ChinaMax,DIRECT
+  - DOMAIN,local.adguard.org,DIRECT
+  - DOMAIN-SUFFIX,local,DIRECT
+  - IP-CIDR,127.0.0.0/8,DIRECT
+  - IP-CIDR,172.16.0.0/12,DIRECT
+  - IP-CIDR,192.168.0.0/16,DIRECT
+  - IP-CIDR,10.0.0.0/8,DIRECT
+  - IP-CIDR,17.0.0.0/8,DIRECT
+  - IP-CIDR,100.64.0.0/10,DIRECT
+  - IP-CIDR,224.0.0.0/4,DIRECT
+  - GEOIP,CN,DIRECT
+  - GEOIP,LAN,DIRECT
+  - MATCH,PROXY
+
+# ============================================================
+# INBOUND PORTS (do not change — referenced by iptables rules)
+# ============================================================
+redir-port: 7892
+tproxy-port: 7895
+port: 7890
+socks-port: 7891
+external-controller: 0.0.0.0:9090
+secret: CHANGE_ME_SECRET
+
+authentication:
+    - "user:password"
+
+tun:
+  enable: false
+  stack: system
+  device: utun
+  dns-hijack:
+    - 127.0.0.1:53
+  endpoint-independent-nat: true
+  auto-route: false
+  auto-detect-interface: false
+  auto-redirect: false
+  strict-route: false
+
+ntp:
+  enable: true
+  server: time.apple.com
+  port: 123
+  interval: 30
+  write-to-system: true
+
+# ============================================================
+# RULE PROVIDERS — type:file means mihomo reads local copies
+# (pre-downloaded by 01-deploy-mihomo.sh, no runtime downloads needed)
+# ============================================================
+rule-providers:
+  Apple:
+    type: file
+    behavior: classical
+    path: "./rule_provider/Apple.yml"
+  Disney:
+    type: file
+    behavior: classical
+    path: "./rule_provider/Disney.yml"
+  Netflix:
+    type: file
+    behavior: classical
+    path: "./rule_provider/Netflix.yml"
+  Google:
+    type: file
+    behavior: classical
+    path: "./rule_provider/Google.yml"
+  YouTube:
+    type: file
+    behavior: classical
+    path: "./rule_provider/YouTube.yml"
+  SteamCN:
+    type: file
+    behavior: classical
+    path: "./rule_provider/SteamCN.yml"
+  Bahamut:
+    type: file
+    behavior: classical
+    path: "./rule_provider/Bahamut.yml"
+  DMM:
+    type: file
+    behavior: classical
+    path: "./rule_provider/DMM.yml"
+  ChinaMax:
+    type: file
+    behavior: classical
+    path: "./rule_provider/ChinaMax.yml"
+  OpenAI:
+    type: file
+    behavior: classical
+    path: "./rule_provider/OpenAI.yml"
+  HBO:
+    type: file
+    behavior: classical
+    path: "./rule_provider/HBO.yml"

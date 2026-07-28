@@ -1,0 +1,12 @@
+# User-specific config (contains real proxy nodes)
+files/config.yaml
+files/mihomo
+files/mihomo.gz
+files/country.mmdb
+files/geoip.dat
+files/geosite.dat
+files/rule_provider/
+files/dist-no-fonts.zip
+files/ui-nofonts/
+files/ui/
+files/zashboard.zip

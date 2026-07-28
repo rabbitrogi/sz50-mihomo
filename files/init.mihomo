@@ -1,0 +1,17 @@
+#!/bin/sh
+case "$1" in
+  start)
+    setsid /mnt/userdata/mihomo/boot-start.sh </dev/null >>/mnt/userdata/mihomo/boot.log 2>&1 &
+    ;;
+  stop)
+    killall mihomo 2>/dev/null
+    sh /mnt/userdata/mihomo/iptables-teardown.sh >>/mnt/userdata/mihomo/boot.log 2>&1
+    ;;
+  restart)
+    "$0" stop; sleep 2; "$0" start
+    ;;
+  *)
+    echo "Usage: $0 {start|stop|restart}"; exit 1
+    ;;
+esac
+exit 0

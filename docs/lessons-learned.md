@@ -1,0 +1,100 @@
+# Lessons Learned — SZ50 mihomo Deployment
+
+## 1. OOM from Repeated mihomo Restarts (CRITICAL)
+
+**Symptom**: Device loses cellular + WiFi hotspot after repeated mihomo restarts; requires physical power-cycle.
+
+**Root cause**: mihomo's startup has a memory spike (~100MB+) from parsing large rule files (ChinaMax 3MB YAML, 11 rule-providers, 7.6MB country.mmdb). On 209MB RAM, a second instance during the spike exceeds available memory → kernel OOM killer → kills ofonod (cellular) and/or connmand (hotspot) → device loses all connectivity.
+
+**Fix**: `boot-start.sh` has a `pidof` single-instance guard at the top. If mihomo is already running, it exits immediately. NEVER restart mihomo without checking first. Use `/etc/init.d/mihomo restart` (which goes through the pidof guard), not manual `killall mihomo; mihomo &`.
+
+**Recovery**: Physical power-cycle the device. On boot, the init script starts a single mihomo instance cleanly.
+
+---
+
+## 2. USB Gadget RNDIS+ECM Dual-Mode → Reboot Loop
+
+**Symptom**: Device enters boot loop after adding ECM function alongside RNDIS.
+
+**Root cause**: The UNISOC dwc3 USB controller has limited endpoint resources. RNDIS uses 3 endpoints (2 bulk + 1 interrupt), ECM uses 2 bulk. Combined (5+ endpoints) exceeds the controller's allocation → "No Resource" error → endpoint STALL → kernel panic or watchdog reboot. The conflict is triggered when a USB host connects and the gadget tries to enumerate both functions simultaneously.
+
+**Evidence**: `dmesg` shows `dwc3_send_gadget_ep_cmd cmd status error: No Resource` followed by `dwc3_ep0_stall_and_restart`.
+
+**Resolution**: Use RNDIS-only (default). ECM-only works for data but connmand re-adds RNDIS on USB connect → conflict → reboot. There is no way to run both simultaneously on this hardware.
+
+---
+
+## 3. Power Supply — USB 2.0 Port Insufficient
+
+**Symptom**: Battery stuck at ~51%, net-discharging, device auto-shuts-down every few days.
+
+**Root cause**: USB 2.0 data ports enumerate at 500mA max. The 5G modem + WiFi AP draws 500mA-2A depending on activity. 500mA input < average consumption → net battery drain → eventually hits low-voltage threshold → fyapp triggers shutdown.
+
+**Evidence**: `input_current_limit = 500000` (500mA), `current_now = -41000` (-41mA discharge), battery capacity falling from 51% → 31%.
+
+**Fix**: Use a dedicated ≥5V/2A charger (or USB-C PD source). After switching: `ac online=1`, `input_current_limit=2200000` (2.2A), `charge_type=Fast`, battery recovering.
+
+**Key insight**: The SZ50's USB controller is USB 2.0 (high-speed), so it ALWAYS enumerates at 500mA regardless of cable/port. Only a dedicated charger (which provides power independent of USB enumeration) solves this. Changing cables or ports does NOT help.
+
+---
+
+## 4. fyapp Auto-Shutdown (Idle + Timer)
+
+**Symptom**: Device shuts down when no WiFi clients for 30+ minutes, or on a scheduled timer.
+
+**Root cause**: The vendor daemon `fyapp` (in `/mnt/data/fy/`) has:
+- `HOTSPOT | wifi idle mode, shutdown` — fires when `wificlients` is empty for `cfg_common_wifiidle_time` (1800s = 30min)
+- `cfg_common_shutdown_time|1|24` — scheduled shutdown timer
+- `SVR_UPDATE_SHUTDOWN` — cloud/provider can push shutdown
+
+**Evidence**: The poweroff wrapper caught `caller pid: fyapp(3089)` calling `/sbin/poweroff` with empty `wificlients` in the config snapshot.
+
+**Fix**: Replace `/sbin/poweroff` symlink with a logging no-op wrapper (`scripts/optional/block-autoshutdown.sh`). This blocks the software shutdown at the execution chokepoint. All triggers (idle, timer, cloud, battery) funnel through `poweroff`.
+
+**Limitation**: The wrapper only blocks the `/sbin/poweroff` command. If fyapp escalates to `reboot()` syscall directly, the wrapper can't intercept it. Observed: fyapp did call poweroff (logged), but the device still went down via another path (likely reboot syscall). The most robust prevention is ensuring the device is well-powered (no low-battery trigger) + keeping clients connected (no idle trigger).
+
+---
+
+## 5. Wireless adb — RSA Key Authorization Required
+
+**Symptom**: `adb connect 192.168.0.1:5555` → port open but device stays "offline".
+
+**Root cause**: adbd on the SZ50 has secure mode enabled (`send_auth_request`, "Key was rejected by service"). Network adb requires the host's RSA key to be in `/data/adb/adb_keys`. But the device has no `/data` partition (read-only UBIFS rootfs only) → no authorized keys stored → every network connection rejected.
+
+**Fix**: Create `/data/adb/adb_keys` (and `/data/misc/adb/adb_keys` as backup) on the rootfs with the host's `~/.android/adbkey.pub`. Reboot device → adbd loads keys at boot → network adb authorized.
+
+**Warning**: Do NOT run `adb tcpip 5555` on this device — it puts adbd into a broken TCP mode that kills both USB and network adb, requiring a power-cycle to recover. The adbd already listens on 0.0.0.0:5555 by default; the only issue is key authorization, which is solved by placing adb_keys.
+
+---
+
+## 6. No Persistent Logs
+
+**Symptom**: Cannot find shutdown/crash history after a reboot.
+
+**Root cause**: `/var/log/` is on a volatile mount (recreated at boot). There is no persistent syslog. The only persistent log is `/mnt/data/yocto.log` (4KB rotating, mostly AtRouter spam).
+
+**Workaround**: For shutdown diagnosis, the poweroff wrapper logs to `/mnt/data/fy/poweroff_block.log` (persistent on UBIFS). For mihomo, logs go to `/mnt/userdata/mihomo/mihomo.log` (persistent, log-level=warning to minimize growth).
+
+---
+
+## 7. connmand is Set-and-Forget for USB Gadget
+
+**Symptom**: Manually adding a gadget function (ECM) survives, but connmand doesn't re-apply its RNDIS setup after a UDC rebind.
+
+**Implication**: If you rebind the UDC (to apply gadget config changes), connmand won't re-add usb0 to the tether bridge. You must re-bridge manually in your script.
+
+**Evidence**: After UDC rebind, `tether/brif/` loses `usb0`. The ECM setup script had to explicitly `ip link set usb0 master tether` after rebind.
+
+---
+
+## 8. Storage — Very Tight but Workable
+
+**Spec**: `/mnt/userdata` = 44.2MB UBIFS (with LZO compression). 
+**Usage**: mihomo binary 42MB (compresses to ~14MB on UBIFS) + country.mmdb 7.6MB (compresses to ~5MB) + 11 rule-providers 3.1MB + config 24KB + zashboard UI 4MB.
+**Free after full deployment**: ~1.7-3.5MB.
+
+**Tips**:
+- UBIFS LZO compression gives ~2.5-3x on Go binaries (highly compressible) but ~1.3x on already-compressed data (mmdb, PNGs).
+- geoip.dat and geosite.dat are NOT needed if using country.mmdb (GEOIP rules use mmdb in default mode).
+- zashboard no-fonts version is same size as full (dominated by JS bundle, not fonts).
+- log-level should be `warning` (not `info`) to prevent log filling the partition.
