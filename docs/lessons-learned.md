@@ -98,3 +98,23 @@
 - geoip.dat and geosite.dat are NOT needed if using country.mmdb (GEOIP rules use mmdb in default mode).
 - zashboard no-fonts version is same size as full (dominated by JS bundle, not fonts).
 - log-level should be `warning` (not `info`) to prevent log filling the partition.
+
+---
+
+## 9. No ipset / nftables / xt_geoip — China IP Bypass at iptables Level Not Possible
+
+**Symptom**: Want to bypass mihomo for China IP traffic at the iptables level (using ipset + chnroute), so domestic traffic doesn't go through mihomo's redirect port.
+
+**Root cause**: The SZ50's Linux kernel (4.14.98, UNISOC build) does NOT include:
+- `ipset` binary or kernel module (`ipset: command not found`, no `/lib/modules/*/net/netfilter/ipset/`)
+- `nft` / nftables (`NO_NFT`)
+- `iptables -m set` match module (RC=1, not available)
+- `xt_geoip` module (not present)
+
+Without set-based matching, the only alternative is adding ~8788 individual `-d CIDR -j RETURN` iptables rules (one per China CIDR from chnroute.txt). On this ARM CPU, linear traversal of 8788 rules per packet is impractical — it would severely degrade throughput.
+
+**Current best alternative**: mihomo's `GEOIP,CN,DIRECT` rule uses country.mmdb for O(1) hash-based China IP lookup. China traffic still passes through mihomo's redir-port (kernel → mihomo → kernel), adding ~1-2ms latency, but mmdb lookup is microsecond-level. This is the most efficient China IP routing available on this hardware.
+
+**DNS optimization note**: The config already splits DNS — `nameserver: [223.5.5.5, 223.6.6.6]` (AliDNS) resolves China domains, `fallback: [1.1.1.1, 8.8.8.8]` handles non-China. The `fallback-filter: geoip: CN` ensures the correct resolver is chosen per domain. Using the carrier's own DNS would be marginally faster but its IP is hidden behind connmand's stub resolver (`resolv.conf → 127.0.0.1`) and not easily discoverable.
+
+**IPv6 DNS**: Already disabled in config (`ipv6: false` at both global and DNS level).
