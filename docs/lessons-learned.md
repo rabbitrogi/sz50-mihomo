@@ -117,4 +117,4 @@ Without set-based matching, the only alternative is adding ~8788 individual `-d 
 
 **DNS optimization note**: The config already splits DNS — `nameserver: [223.5.5.5, 223.6.6.6]` (AliDNS) resolves China domains, `fallback: [1.1.1.1, 8.8.8.8]` handles non-China. The `fallback-filter: geoip: CN` ensures the correct resolver is chosen per domain. Using the carrier's own DNS would be marginally faster but its IP is hidden behind connmand's stub resolver (`resolv.conf → 127.0.0.1`) and not easily discoverable.
 
-**IPv6 DNS**: Already disabled in config (`ipv6: false` at both global and DNS level).
+**IPv6 DNS**: Enabled (`ipv6: true` at both global and DNS level). Essential for CMCC (China Mobile) — the carrier's IPv4 path to domestic CDNs (Tencent, etc.) is broken; only IPv6 works. Combined with `fake-ip` DNS mode, clients get fake IPv4 addresses (no client-side IPv6 issues) while mihomo internally uses IPv6 for DIRECT connections to China CDNs.
