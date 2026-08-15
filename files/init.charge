@@ -1,0 +1,23 @@
+#!/bin/sh
+# charge-daemon init wrapper (same pattern as init.mihomo)
+PIDF=/tmp/charge-daemon.pid
+case "$1" in
+  start)
+    if [ -f "$PIDF" ]; then
+        P=$(cat "$PIDF" 2>/dev/null)
+        if [ -n "$P" ] && kill -0 "$P" 2>/dev/null; then exit 0; fi
+    fi
+    setsid /bin/sh /mnt/userdata/charge-daemon.sh </dev/null >/dev/null 2>&1 &
+    ;;
+  stop)
+    kill "$(cat "$PIDF" 2>/dev/null)" 2>/dev/null
+    rm -f "$PIDF"
+    ;;
+  restart)
+    "$0" stop; sleep 1; "$0" start
+    ;;
+  *)
+    echo "Usage: $0 {start|stop|restart}"; exit 1
+    ;;
+esac
+exit 0
