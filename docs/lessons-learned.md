@@ -36,6 +36,19 @@
 
 **Key insight**: The SZ50's USB controller is USB 2.0 (high-speed), so it ALWAYS enumerates at 500mA regardless of cable/port. Only a dedicated charger (which provides power independent of USB enumeration) solves this. Changing cables or ports does NOT help.
 
+**Update — software fix for USB-tethered use (`scripts/optional/charge-boost.sh`)**: the 500mA cap turns out to be a firmware *policy*, not a hardware limit. `input_current_limit` is a writable sysfs node (root adb). Raising it on an SDP port keeps net battery current positive even under full mihomo load (measured on device):
+
+| input limit | battery current, idle | battery current, full mihomo load (245MB download through crypto) |
+|---|---|---|
+| 500mA (stock) | -80 ~ -130mA | -100 ~ -140mA (net drain) |
+| 700mA | — | -56 ~ -79mA (still draining) |
+| 800mA | +430mA (charger IC caps at ~480mA) | **+38 ~ +72mA (net positive)** |
+| 1.5A (splitter/charger) | +455mA | +377 ~ +391mA |
+
+Full mihomo load draws ~1.1A @ 3.8V (mihomo crypto + 5G modem + WiFi AP). 800mA is the sweet spot for PC ports: PC board designs per USB-IF guidance rate single-port overcurrent protection at ≥1.5A trip (typical polyfuse: 750mA hold / 1.5A trip), so 800mA is physically safe on typical boards — though it exceeds the BC1.2 "polite" 500mA envelope.
+
+The installed daemon re-raises the limit every 20s **only while the charger IC detects the port as SDP/Unknown** (`usb_type` bracket field). On DCP (dedicated charger) or CDP (BC1.2 charging hub) it does not interfere with the driver's own higher negotiation. Cold-boot autostart via `/etc/rc5.d/S98charge-daemon` (verified: limit corrected 500→800mA within 20s of boot). The dedicated charger remains the best option when you don't need USB data; charge-boost covers the USB-tethered-to-PC case.
+
 ---
 
 ## 4. fyapp Auto-Shutdown (Idle + Timer)

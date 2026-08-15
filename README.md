@@ -7,7 +7,7 @@ Install [mihomo](https://github.com/MetaCubeX/mihomo) (Clash.Meta) as a **transp
 - Deploys mihomo on the SZ50 (embedded Linux, UNISOC udx710, aarch64)
 - Sets up iptables transparent proxy: hotspot clients' TCP → mihomo redir-port, DNS → mihomo DNS
 - Auto-starts on boot with single-instance guard (prevents OOM from duplicate mihomo on 209MB RAM)
-- Optional: blocks fyapp vendor auto-shutdown, enables wireless adb, deploys zashboard web UI
+- Optional: blocks fyapp vendor auto-shutdown, enables wireless adb, deploys zashboard web UI, raises USB input current on PC data ports (charge-boost)
 
 ## Target Device
 
@@ -63,11 +63,14 @@ scripts/
     block-autoshutdown.sh  Block fyapp vendor auto-shutdown (poweroff wrapper)
     enable-wifi-adb.sh     Enable wireless adb (RSA key authorization)
     deploy-ui.sh           Deploy zashboard web dashboard
+    charge-boost.sh        Raise USB input current on PC data ports (SDP 500mA → 800mA)
 files/
   config-template.yaml     mihomo config template (fill in your subscription)
   iptables-setup.sh        Transparent proxy iptables rules (MIHOMO chain)
   boot-start.sh            Boot script with pidof guard + uplink wait
   init.mihomo              SysV init thin wrapper
+  charge-daemon.sh         Charge-boost daemon (usb_type-gated, single-instance)
+  init.charge              SysV init thin wrapper for charge-daemon
 docs/
   device-architecture.md   UNISOC udx710 internals, UBIFS, connmand, modem DHCP
   lessons-learned.md       Pitfalls: OOM, gadget endpoint exhaustion, charger power
@@ -79,5 +82,5 @@ docs/
 See [`docs/lessons-learned.md`](docs/lessons-learned.md) for the full list of pitfalls encountered during development, including:
 - **OOM**: never restart mihomo repeatedly on 209MB RAM — the startup memory spike kills system daemons
 - **USB gadget**: RNDIS+ECM dual-mode exhausts dwc3 endpoints ("No Resource" → STALL → reboot loop)
-- **Power**: USB 2.0 data port (500mA) can't sustain a 5G modem — must use a dedicated ≥2A charger
+- **Power**: USB 2.0 data port (500mA) can't sustain a 5G modem — use a dedicated ≥2A charger, or install charge-boost to raise SDP input to 800mA while USB-tethered
 - **fyapp**: vendor daemon auto-shuts-down on WiFi idle (30min no clients) or scheduled timer
