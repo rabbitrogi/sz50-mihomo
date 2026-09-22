@@ -84,3 +84,5 @@ See [`docs/lessons-learned.md`](docs/lessons-learned.md) for the full list of pi
 - **USB gadget**: RNDIS+ECM dual-mode exhausts dwc3 endpoints ("No Resource" → STALL → reboot loop)
 - **Power**: USB 2.0 data port (500mA) can't sustain a 5G modem — use a dedicated ≥2A charger, or install charge-boost to raise SDP input to 800mA while USB-tethered
 - **fyapp**: vendor daemon auto-shuts-down on WiFi idle (30min no clients) or scheduled timer
+- **Re-deploy**: never adb-push a binary over a running mihomo — it truncates the live binary and the deleted inode holds ~14MB flash (see lesson #10)
+- **Firmware variants**: 4d42 units have no USB adb — use `adb connect 192.168.0.1:5555` (see lesson #11)

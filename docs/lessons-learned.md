@@ -131,3 +131,43 @@ Without set-based matching, the only alternative is adding ~8788 individual `-d 
 **DNS optimization note**: The config already splits DNS — `nameserver: [223.5.5.5, 223.6.6.6]` (AliDNS) resolves China domains, `fallback: [1.1.1.1, 8.8.8.8]` handles non-China. The `fallback-filter: geoip: CN` ensures the correct resolver is chosen per domain. Using the carrier's own DNS would be marginally faster but its IP is hidden behind connmand's stub resolver (`resolv.conf → 127.0.0.1`) and not easily discoverable.
 
 **IPv6 DNS**: Enabled (`ipv6: true` at both global and DNS level). Essential for CMCC (China Mobile) — the carrier's IPv4 path to domestic CDNs (Tencent, etc.) is broken; only IPv6 works. Combined with `fake-ip` DNS mode, clients get fake IPv4 addresses (no client-side IPv6 issues) while mihomo internally uses IPv6 for DIRECT connections to China CDNs.
+
+---
+
+## 10. Re-deploying Over a Running mihomo → Truncates the Live Binary (CRITICAL)
+
+**Symptom**: `adb push files/mihomo /mnt/userdata/mihomo/mihomo` fails with `No space left on device` on a device that *already has* a running deployment; afterwards `pidof mihomo` still shows a process, but the binary file is gone and the device will not survive a reboot.
+
+**Root cause (three stacked traps)**:
+1. `adb push` opens the destination with O_TRUNC — pushing over a binary that the running process is executing **truncates the live binary first**, then fails partway (ENOSPC or not).
+2. `rm` of the leftover partial removes the directory entry, but the running process holds the deleted inode open: the proxy **keeps working** (lucky) — and the deleted inode **still occupies ~14MB of UBIFS flash** until the process exits, so `df` shows space you cannot free by deleting files.
+3. A deployment interrupted mid-`adb shell "cat > file"` can leave a stuck write fd on the device: subsequent `exec` of that file fails with `Text file busy` (ETXTBSY).
+
+**Diagnosis**: `ls -la /proc/$(pidof mihomo)/exe` → path ending in `(deleted)` is the telltale.
+
+**Recovery (verified on device)**:
+```sh
+adb shell "/etc/init.d/mihomo stop"        # process exits → inode releases → +14MB flash, iptables torn down cleanly
+adb push files/mihomo /mnt/userdata/mihomo/mihomo
+adb shell "chmod 755 /mnt/userdata/mihomo/mihomo && /etc/init.d/mihomo start"
+```
+For an ETXTBSY file: rewrite to a fresh inode (`cat f > f.new && rm f && mv f.new f && chmod 755`).
+
+**Rule**: never `adb push` a binary over a running one on this space-constrained UBIFS. Stop first, push, start — downtime ~30s, and ZeroTier/UDP traffic is unaffected (only the TCP redirect is down).
+
+---
+
+## 11. Firmware Variant 2dee:4d42 — No USB adb, Use Network adb
+
+**Symptom**: a second SZ50 enumerates as `2dee:4d42` (vs `2dee:4d51` on the unit this project was built on): only 2 USB interfaces (RNDIS control + data). **No adb interface over USB at all** — `adb devices` stays empty while the device works fine as a router.
+
+**Access**: this variant's adbd listens on `0.0.0.0:5555` and accepts connections **without RSA auth**:
+```sh
+adb connect 192.168.0.1:5555              # if it shows "offline": adb kill-server, then reconnect
+./scripts/01-deploy-mihomo.sh 192.168.0.1:5555   # all deploy scripts take the serial arg
+```
+
+**Fresh-unit checklist** (learned migrating to a 4d42 unit that already carried a July deployment minus binary):
+- **Storage**: a factory unit has ~5MB free — not enough for the 43MB binary (~14MB flash). Safe to delete: `/mnt/userdata/data/fy/log/syslog.tar.gz` (4.3MB), `data/yocto.log`, truncated `mihomo.log`. Do NOT touch `data/ofono` (SMS), `data/fy/fyapp`, `var/lib`.
+- **fyapp idle shutdown is ARMED on fresh units** (`wifiidle_time=1800`, no clients connected): `scripts/optional/block-autoshutdown.sh 192.168.0.1:5555` is a must-deploy for 24/7 use, not an option. Verify with a harmless `/sbin/poweroff test-call` → expect a `BLOCKED: device stays up` line in `/mnt/data/fy/poweroff_block.log`.
+- Its `adb shell` heredoc writes can hang without EOF (PTY buffering) — if a push/script stalls, expect a stray write fd on device (see lesson #10's ETXTBSY fix).
